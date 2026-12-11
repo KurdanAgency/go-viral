@@ -379,7 +379,7 @@
   const MODE_INFO = { jump: ['JUMP', 'Hold left or right to bounce up'], flap: ['FLAPPY', 'Tap to fly through the posts'], tiles: ['PIANO', 'Tap the lime posts. Don’t miss one!'] };
   const loopN = () => Math.floor(G.score / 3000);              // how many full loops done: each one is faster
   const modeProg = () => (G.score % 1000) / 1000;              // 0..1 through the current mode
-  function difficulty() { return Math.min(1, modeProg() * .4 + loopN() * .35); }
+  function difficulty() { return Math.min(G.score / 2500, 1); } // the original jump curve: 0..1 over the first 2.5K followers, then max
   const rowH = () => H / 4.4, laneW = () => W / 4, laneX = l => (l + .5) * W / 4;
   function nextLane(l) { let n; do { n = Math.floor(rnd() * 4); } while (n === l && rnd() < .7); return n; }
   function enterMode(m) {

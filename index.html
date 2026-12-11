@@ -370,7 +370,7 @@
   const rnd = Math.random;
 
   function reset() {
-    Object.assign(G, { run: true, dead: false, t: 0, cam: 0, top: 0, score: 0, sScore: 0, likes: 0, bonus: 0, stomps: 0, virals: 0, nextPlace: 0, place: null, plats: [], items: [], bots: [], pipes: [], tiles: [], parts: [], pops: [], trail: [], shake: 0, nextMile: 0, banner: null,
+    Object.assign(G, { run: true, dead: false, t: 0, cam: 0, top: 0, score: 0, likes: 0, bonus: 0, stomps: 0, virals: 0, nextPlace: 0, place: null, lms: [], nextLm: 0, plats: [], items: [], bots: [], pipes: [], tiles: [], parts: [], pops: [], trail: [], shake: 0, nextMile: 0, banner: null,
       mode: null, modeT: 0, intro: 0, flash: 0, wrong: null, missed: null, ball: { x: W / 2, y: H * .75, vx: 0, vy: -900 * U, sq: 0 } });
     enterMode('jump');
   }
@@ -387,6 +387,9 @@
     G.mode = m; G.modeT = 0; G.plats = []; G.items = []; G.bots = []; G.pipes = []; G.tiles = []; G.trail = [];
     while (G.nextMile < MILES.length && MILES[G.nextMile][0] <= G.score) G.nextMile++;   // the mode screen replaces that milestone
     G.banner = null; b.sq = 0;
+    // a landmark that was passing carries over, entering again from the new mode's edge
+    G.lms = (G.lms || []).map(o => m === 'flap' ? { l: o.l, ox: W + 10 * U, base: H - 40 * U } : { l: o.l, ox: 40 * U, base: -10 * U });
+    if (first) { G.lms = [{ l: LM[0], ox: 40 * U, base: H }]; G.nextLm = 1; }
     if (m === 'jump') {
       G.cam = 0; G.bonus = G.score; b.x = W / 2; b.y = H * .75; b.vx = 0; b.vy = -900 * U;
       G.plats.push({ x: W / 2 - PW() / 2, y: H * .85, type: 'post', vx: 0, broken: 0, hue: 0 });
@@ -479,7 +482,6 @@
   }
   function update(dt) {
     G.t += dt; G.modeT += dt;
-    G.sScore += (G.score - G.sScore) * Math.min(1, dt * 4);
     const want = G.demo ? 'jump' : MODES[Math.floor(G.score / 1000) % 3];
     if (want !== G.mode) enterMode(want);
     if (G.intro > 0) {                       // the "new mode" screen: the world waits
@@ -499,6 +501,12 @@
     const sk = curSkin(); if (sk.need && rnd() < .35) G.parts.push({ x: b.x + (rnd() - .5) * R, y: b.y + R * .4, vx: (rnd() - .5) * 60 * U, vy: 30 * U, life: 0, max: .45, col: sk.trail, r: (1.5 + rnd() * 2) * U });
     while (G.nextPlace < LM.length && G.score >= LM[G.nextPlace].f - 60) { const l = LM[G.nextPlace]; if (l.f > 0 && !G.demo) G.place = { name: `${l.sub} · ${l.name}`, t: 0 }; G.nextPlace++; }
     if (G.place) { G.place.t += dt; if (G.place.t > 2.9) G.place = null; }
+    // landmarks enter at the edge and then ride with the world, at half its speed
+    while (G.nextLm < LM.length && G.score >= LM[G.nextLm].f - 100) {
+      const l = LM[G.nextLm++];
+      G.lms.push(G.mode === 'flap' ? { l, ox: W + 10 * U, base: H - 40 * U } : { l, ox: 40 * U, base: -10 * U });
+    }
+    G.lms = G.lms.filter(m => G.mode === 'flap' ? m.ox > -340 * U : m.base - 290 * U < H);
     // milestones
     if (G.nextMile < MILES.length && G.score >= MILES[G.nextMile][0]) { if (!G.demo) { G.banner = { text: MILES[G.nextMile][1], t: 0 }; play('milestone'); buzz([15, 40, 15]); } G.nextMile++; }
     if (G.banner) { G.banner.t += dt; if (G.banner.t > 1.8) G.banner = null; }
@@ -529,7 +537,7 @@
     // camera follows upward
     const line = H * .42;
     if (b.y < line) {
-      const d = line - b.y; b.y = line; G.cam += d; G.top += d;
+      const d = line - b.y; b.y = line; G.cam += d; G.top += d; for (const m of G.lms) m.base += d * .5;
       for (const arr of [G.plats, G.items, G.bots, G.parts, G.pops, G.trail]) for (const o of arr) o.y += d;
     }
     G.score = Math.max(G.score, Math.floor(G.cam / (6 * U)) + G.bonus);
@@ -554,7 +562,7 @@
   function updateFlap(dt) {
     const b = G.ball, R = BALL_R(), lp = loopN(), pr = modeProg();
     const speed = (150 + 35 * lp + 30 * pr) * U, gap = Math.max(118, 180 - 22 * lp - 25 * pr) * U, pw = 62 * U, spacing = 215 * U;
-    G.flapDist += speed * dt;
+    G.flapDist += speed * dt; for (const m of G.lms) m.ox -= speed * dt * .5;
     b.vy += 1450 * U * dt; b.y += b.vy * dt; b.sq *= Math.pow(.0008, dt);
     if (b.y < R) { b.y = R; b.vy = 0; }
     for (const t of G.trail) t.x -= speed * dt;
@@ -580,7 +588,7 @@
     const rh = rowH(), b = G.ball;
     if (G.tilesOn) {
       const v = rh * Math.min(6, 1.9 + .014 * G.tileCount + .45 * loopN()) * dt;
-      for (const t of G.tiles) t.y += v; for (const t of G.trail) t.y += v; for (const q of G.parts) q.y += v;
+      for (const t of G.tiles) t.y += v; for (const t of G.trail) t.y += v; for (const q of G.parts) q.y += v; for (const m of G.lms) m.base += v * .5;
     }
     let top = G.tiles[G.tiles.length - 1];
     while (top.y > -rh * 1.5) { G.tileSpawned++; const n = { lane: nextLane(top.lane), y: top.y - rh, hit: false, viral: G.tileSpawned % 15 === 0 }; G.tiles.push(n); top = n; }
@@ -637,10 +645,8 @@
         g.fillText(`${fmt(nk)} · ${MODE_INFO[MODES[(nk / 1000) % 3]][0]} MODE`, W - 10 * U, y - 4 * U); g.restore();
       }
     }
-    for (const l of LM) {
-      let ox = 40 * U, base;
-      if (G.mode === 'flap') { const p = (G.sScore - l.f + 125) / 250; if (p < 0 || p > 1) continue; ox = W - p * (W + 330 * U); base = H - 40 * U; }
-      else { base = H + (G.sScore - l.f) * 3 * U; if (base < -10 || base - 360 * U > H) continue; }   // one landmark on screen at a time
+    for (const m of G.lms) {
+      const { l, ox, base } = m;
       drawLM(g, l, ox, base, U * .8, .075);   // small and faint: a quiet watermark behind the game
       g.save(); g.fillStyle = LIME; g.textAlign = 'left'; g.textBaseline = 'top';
       g.globalAlpha = .4; g.font = `800 ${12 * U}px Outfit, sans-serif`; g.fillText(l.sub.toUpperCase(), ox - 26 * U, base + 8 * U);

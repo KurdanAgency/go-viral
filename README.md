@@ -10,6 +10,17 @@ A one-page mobile game for the Kurdan Instagram bio. Bounce the lime ball up the
 4. After a minute the game is live at `https://kurdanagency.github.io/go-viral/`.
 5. Put that link in the Instagram bio (Edit profile → Links).
 
+## Game modes
+
+Every 1,000 followers the game switches, in a loop:
+
+| Followers | Mode | Controls |
+|---|---|---|
+| 0–999 | **Jump**: bounce up the feed | hold left/right side · ← → or A / D |
+| 1K–1,999 | **Flappy**: fly through stacks of posts (+40 each) | tap · Space / ↑ |
+| 2K–2,999 | **Piano**: tap the lime posts in order (+12 each, VIRAL tiles +40) | tap the lane · D F J K |
+| 3K… | back to Jump, and the loop repeats, faster each time | |
+
 ## What players get
 
 - Works with touch (iPhone, iPad, Android), mouse and keyboard (arrow keys or A / D, Space to play).

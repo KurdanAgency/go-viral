@@ -86,7 +86,7 @@
     <img class="logo" src="logo.png" alt="Kurdan marketing agency">
     <p class="kicker">A KURDAN MINI GAME</p>
     <h1>GO<br><span>VIRAL.</span></h1>
-    <p class="lead">Bounce up the feed. Every bit higher is more followers.</p>
+    <p class="lead">Bounce up the feed. Every 1K followers the game flips: <b style="color:#E0E31F;font-weight:600">Flappy</b>, then <b style="color:#E0E31F;font-weight:600">Piano</b>!</p>
     <div class="how">
       <span class="sw" style="background:#E0E31F"></span><span><b style="color:#E0E31F">Lime posts</b> launch you sky-high</span>
       <span class="sw" style="background:#4A4A47;border:1.5px dashed #8C8C86"></span><span>Fake posts crumble</span>
@@ -370,13 +370,52 @@
   const rnd = Math.random;
 
   function reset() {
-    Object.assign(G, { run: true, dead: false, t: 0, cam: 0, top: 0, score: 0, likes: 0, bonus: 0, stomps: 0, virals: 0, nextPlace: 0, place: null, plats: [], items: [], bots: [], parts: [], pops: [], trail: [], shake: 0, nextMile: 0, banner: null,
-      ball: { x: W / 2, y: H * .75, vx: 0, vy: -900 * U, sq: 0 } });
-    G.plats.push({ x: W / 2 - PW() / 2, y: H * .85, type: 'post', vx: 0, broken: 0, hue: 0 });
-    G.top = H * .85;
-    while (G.top > -H) spawnRow();
+    Object.assign(G, { run: true, dead: false, t: 0, cam: 0, top: 0, score: 0, sScore: 0, likes: 0, bonus: 0, stomps: 0, virals: 0, nextPlace: 0, place: null, plats: [], items: [], bots: [], pipes: [], tiles: [], parts: [], pops: [], trail: [], shake: 0, nextMile: 0, banner: null,
+      mode: null, modeT: 0, intro: 0, flash: 0, wrong: null, missed: null, ball: { x: W / 2, y: H * .75, vx: 0, vy: -900 * U, sq: 0 } });
+    enterMode('jump');
   }
-  function difficulty() { return Math.min(G.score / 2500, 1); } // 0..1 over first 2.5K followers
+  // ---------- game modes: every 1K followers the game flips, in a loop ----------
+  const MODES = ['jump', 'flap', 'tiles'];
+  const MODE_INFO = { jump: ['JUMP', 'Hold left or right to bounce up'], flap: ['FLAPPY', 'Tap to fly through the posts'], tiles: ['PIANO', 'Tap the lime posts. Don’t miss one!'] };
+  const loopN = () => Math.floor(G.score / 3000);              // how many full loops done: each one is faster
+  const modeProg = () => (G.score % 1000) / 1000;              // 0..1 through the current mode
+  function difficulty() { return Math.min(1, modeProg() * .4 + loopN() * .35); }
+  const rowH = () => H / 4.4, laneW = () => W / 4, laneX = l => (l + .5) * W / 4;
+  function nextLane(l) { let n; do { n = Math.floor(rnd() * 4); } while (n === l && rnd() < .7); return n; }
+  function enterMode(m) {
+    const first = !G.mode, b = G.ball;
+    G.mode = m; G.modeT = 0; G.plats = []; G.items = []; G.bots = []; G.pipes = []; G.tiles = []; G.trail = [];
+    while (G.nextMile < MILES.length && MILES[G.nextMile][0] <= G.score) G.nextMile++;   // the mode screen replaces that milestone
+    G.banner = null; b.sq = 0;
+    if (m === 'jump') {
+      G.cam = 0; G.bonus = G.score; b.x = W / 2; b.y = H * .75; b.vx = 0; b.vy = -900 * U;
+      G.plats.push({ x: W / 2 - PW() / 2, y: H * .85, type: 'post', vx: 0, broken: 0, hue: 0 });
+      G.top = H * .85; while (G.top > -H) spawnRow();
+    } else if (m === 'flap') {
+      b.x = W * .3; b.y = H * .45; b.vx = 300 * U; b.vy = 0; G.flapDist = 0;
+    } else {
+      G.tileCount = 0; G.tileSpawned = 0; G.tilesOn = false; const rh = rowH();
+      let lane = Math.floor(rnd() * 4);
+      for (let i = 0; i < 6; i++) { G.tiles.push({ lane, y: H * .74 - rh - i * rh, hit: false, start: i === 0, viral: false }); lane = nextLane(lane); }
+      G.ballTile = G.tiles[0]; G.hop = null; b.vx = 0; b.vy = 0;
+    }
+    if (!first) { G.intro = 1.8; G.flash = 1; play('milestone'); play('viral'); buzz([20, 40, 20]); burst(W / 2, H * .45, 30, LIME, 420); } else G.intro = 0;
+  }
+  function flap() {
+    if (G.mode !== 'flap' || G.intro > 0 || !G.run || G.demo) return;
+    const b = G.ball; b.vy = -470 * U; b.sq = -.22; play('bounce'); burst(b.x - BALL_R(), b.y + BALL_R() * .5, 5, 'rgba(242,238,230,.6)', 120);
+  }
+  function tapLane(lane) {
+    if (G.mode !== 'tiles' || G.intro > 0 || !G.run || G.demo) return;
+    const t = G.tiles.find(x => !x.hit); if (!t) return;
+    if (t.lane !== lane) { G.wrong = { lane, y: t.y }; G.shake = .5; die(); return; }
+    t.hit = true; G.tilesOn = true; G.tileCount++;
+    const cx = laneX(lane), cy = t.y + rowH() / 2;
+    if (t.viral) { G.score += 40; G.virals++; burst(cx, cy, 26, LIME, 380); pop('VIRAL! +40', cx, cy - 20 * U, LIME, 22); play('viral'); G.shake = .3; buzz([10, 30, 20]); }
+    else { G.score += 12; pop('+12', cx, cy - 20 * U, CREAM, 18); play('bounce'); burst(cx, cy, 6, 'rgba(242,238,230,.6)', 140); buzz(8); }
+    if (G.tileCount % 6 === 0) { G.likes++; pop('♥ +1', cx, cy + 10 * U, RED, 16); }
+    G.hop = { x: G.ball.x, y: G.ball.y, t: 0 }; G.ballTile = t;
+  }
   function newPlat(x, y, type, d) { return { x, y, type, vx: type === 'move' ? (rnd() < .5 ? -1 : 1) * (50 + 70 * d) * U : 0, broken: 0, hue: Math.floor(rnd() * 6) }; }
   function spawnRow() {
     const d = difficulty();
@@ -402,7 +441,10 @@
   const refresh = () => { const v = [...held.values()]; input.px = v.length ? v[v.length - 1] : null; };
   window.addEventListener('pointerdown', e => {
     if (!G.run || G.demo || (e.target.closest && e.target.closest('button,a'))) return;
-    audio(); held.delete(e.pointerId); held.set(e.pointerId, relX(e.clientX)); refresh();
+    audio();
+    if (G.mode === 'flap') { flap(); return; }
+    if (G.mode === 'tiles') { tapLane(Math.max(0, Math.min(3, Math.floor(relX(e.clientX) / (W / 4))))); return; }
+    held.delete(e.pointerId); held.set(e.pointerId, relX(e.clientX)); refresh();
   });
   window.addEventListener('pointermove', e => { if (held.has(e.pointerId)) { held.set(e.pointerId, relX(e.clientX)); refresh(); } });
   const lift = e => { held.delete(e.pointerId); refresh(); };
@@ -412,7 +454,10 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearAll(); });
   window.addEventListener('contextmenu', e => { if (e.target.id !== 'saveImg') e.preventDefault(); });
   const KEYMAP = { ArrowLeft: 'L', a: 'L', A: 'L', ArrowRight: 'R', d: 'R', D: 'R' };
+  const TILEKEYS = { d: 0, f: 1, j: 2, k: 3, D: 0, F: 1, J: 2, K: 3, 1: 0, 2: 1, 3: 2, 4: 3 };
   window.addEventListener('keydown', e => {
+    if (G.run && !G.demo && G.mode === 'flap' && (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W')) { e.preventDefault(); if (!e.repeat) flap(); return; }
+    if (G.run && !G.demo && G.mode === 'tiles' && TILEKEYS[e.key] !== undefined) { e.preventDefault(); if (!e.repeat) tapLane(TILEKEYS[e.key]); return; }
     if (KEYMAP[e.key]) { keys[KEYMAP[e.key]] = true; e.preventDefault(); return; }
     const onButton = e.target.closest && e.target.closest('button,a');
     if ((e.key === ' ' || e.key === 'Enter') && (!G.run || G.demo) && !onButton && $('save').classList.contains('hide') && $('unlock').classList.contains('hide')) { e.preventDefault(); start(); }
@@ -433,8 +478,35 @@
     return t;
   }
   function update(dt) {
+    G.t += dt; G.modeT += dt;
+    G.sScore += (G.score - G.sScore) * Math.min(1, dt * 4);
+    const want = G.demo ? 'jump' : MODES[Math.floor(G.score / 1000) % 3];
+    if (want !== G.mode) enterMode(want);
+    if (G.intro > 0) {                       // the "new mode" screen: the world waits
+      G.intro -= dt; G.modeT = 0; const b = G.ball;
+      if (G.mode === 'flap') { b.y = H * .45 + Math.sin(G.t * 6) * 8 * U; b.vy = 0; if (G.intro <= 0) b.vy = -470 * U; }
+      else if (G.mode === 'jump') { b.y = H * .85 - BALL_R(); b.vy = 0; if (G.intro <= 0) b.vy = -900 * U; }
+    } else if (G.mode === 'flap') updateFlap(dt);
+    else if (G.mode === 'tiles') updateTiles(dt);
+    else updateJump(dt);
+    if (!G.run && !G.dead) return;
+    const b = G.ball, R = BALL_R();
+    // particles, pops, trail
+    for (const q of G.parts) { q.life += dt; q.vy += 900 * U * dt; q.x += q.vx * dt; q.y += q.vy * dt; }
+    G.parts = G.parts.filter(q => q.life < q.max);
+    for (const q of G.pops) q.t += dt; G.pops = G.pops.filter(q => q.t < 1);
+    G.trail.push({ x: b.x, y: b.y }); if (G.trail.length > 10) G.trail.shift();
+    const sk = curSkin(); if (sk.need && rnd() < .35) G.parts.push({ x: b.x + (rnd() - .5) * R, y: b.y + R * .4, vx: (rnd() - .5) * 60 * U, vy: 30 * U, life: 0, max: .45, col: sk.trail, r: (1.5 + rnd() * 2) * U });
+    while (G.nextPlace < LM.length && G.score >= LM[G.nextPlace].f - 60) { const l = LM[G.nextPlace]; if (l.f > 0 && !G.demo) G.place = { name: `${l.sub} · ${l.name}`, t: 0 }; G.nextPlace++; }
+    if (G.place) { G.place.t += dt; if (G.place.t > 2.9) G.place = null; }
+    // milestones
+    if (G.nextMile < MILES.length && G.score >= MILES[G.nextMile][0]) { if (!G.demo) { G.banner = { text: MILES[G.nextMile][1], t: 0 }; play('milestone'); buzz([15, 40, 15]); } G.nextMile++; }
+    if (G.banner) { G.banner.t += dt; if (G.banner.t > 1.8) G.banner = null; }
+    if (G.shake > 0) G.shake -= dt * 2;
+    if (G.flash > 0) G.flash = Math.max(0, G.flash - dt * 2.5);
+  }
+  function updateJump(dt) {
     const b = G.ball, R = BALL_R(), grav = 2000 * U;
-    G.t += dt;
     const target = steerTarget(), maxV = 430 * U;
     b.vx += (target * maxV - b.vx) * Math.min(dt * (target ? 9 : 5), 1);
     b.x += b.vx * dt;
@@ -477,19 +549,53 @@
       }
     }
     G.bots = G.bots.filter(o => o.y < H + 60 * U && o.dead < 1);
-    // particles, pops, trail
-    for (const q of G.parts) { q.life += dt; q.vy += 900 * U * dt; q.x += q.vx * dt; q.y += q.vy * dt; }
-    G.parts = G.parts.filter(q => q.life < q.max);
-    for (const q of G.pops) q.t += dt; G.pops = G.pops.filter(q => q.t < 1);
-    G.trail.push({ x: b.x, y: b.y }); if (G.trail.length > 10) G.trail.shift();
-    const sk = curSkin(); if (sk.need && rnd() < .35) G.parts.push({ x: b.x + (rnd() - .5) * R, y: b.y + R * .4, vx: (rnd() - .5) * 60 * U, vy: 30 * U, life: 0, max: .45, col: sk.trail, r: (1.5 + rnd() * 2) * U });
-    while (G.nextPlace < LM.length && G.cam >= (LM[G.nextPlace].f - 60) * 6 * U) { const l = LM[G.nextPlace]; if (l.f > 0 && !G.demo) G.place = { name: `${l.sub} \u00b7 ${l.name}`, t: 0 }; G.nextPlace++; }
-    if (G.place) { G.place.t += dt; if (G.place.t > 2.9) G.place = null; }
-    // milestones
-    if (G.nextMile < MILES.length && G.score >= MILES[G.nextMile][0]) { if (!G.demo) { G.banner = { text: MILES[G.nextMile][1], t: 0 }; play('milestone'); buzz([15, 40, 15]); } G.nextMile++; }
-    if (G.banner) { G.banner.t += dt; if (G.banner.t > 1.8) G.banner = null; }
-    if (G.shake > 0) G.shake -= dt * 2;
     if (b.y - R > H) die();
+  }
+  function updateFlap(dt) {
+    const b = G.ball, R = BALL_R(), lp = loopN(), pr = modeProg();
+    const speed = (150 + 35 * lp + 30 * pr) * U, gap = Math.max(118, 180 - 22 * lp - 25 * pr) * U, pw = 62 * U, spacing = 215 * U;
+    G.flapDist += speed * dt;
+    b.vy += 1450 * U * dt; b.y += b.vy * dt; b.sq *= Math.pow(.0008, dt);
+    if (b.y < R) { b.y = R; b.vy = 0; }
+    for (const t of G.trail) t.x -= speed * dt;
+    const last = G.pipes[G.pipes.length - 1];
+    if (!last || last.x < W - spacing) {
+      const m = gap / 2 + 70 * U, p = { x: W + 20 * U, gy: m + rnd() * (H - 2 * m), gap, w: pw, passed: false, hue: Math.floor(rnd() * 6) };
+      G.pipes.push(p);
+      if (rnd() < .45) G.items.push({ x: p.x + pw / 2, y: p.gy + (rnd() - .5) * gap * .4, got: false, wob: rnd() * 6 });
+    }
+    const hit = (rx, ry, rw, rh) => { const cx = Math.max(rx, Math.min(b.x, rx + rw)), cy = Math.max(ry, Math.min(b.y, ry + rh)); return Math.hypot(b.x - cx, b.y - cy) < R * .85; };
+    for (const p of G.pipes) {
+      p.x -= speed * dt;
+      if (!p.passed && p.x + p.w < b.x - R) { p.passed = true; G.score += 40; pop('+40', b.x, b.y - 30 * U, LIME, 20); }
+      const top = p.gy - p.gap / 2, bot = p.gy + p.gap / 2;
+      if (b.x + R > p.x - 5 * U && b.x - R < p.x + p.w + 5 * U && (hit(p.x - 5 * U, -200, p.w + 10 * U, top + 200) || hit(p.x - 5 * U, bot, p.w + 10 * U, H - bot + 200))) { burst(b.x, b.y, 20, LIME, 260); G.shake = .5; die(); return; }
+    }
+    G.pipes = G.pipes.filter(p => p.x > -p.w - 20 * U);
+    for (const it of G.items) { it.x -= speed * dt; if (!it.got && Math.hypot(it.x - b.x, it.y - b.y) < R + 16 * U) { it.got = true; G.likes++; G.score += 5; play('heart'); burst(it.x, it.y, 10, RED, 160); pop('+5', it.x, it.y - 14 * U, CREAM, 18); } }
+    G.items = G.items.filter(i => !i.got && i.x > -20 * U);
+    if (b.y - R > H) die();
+  }
+  function updateTiles(dt) {
+    const rh = rowH(), b = G.ball;
+    if (G.tilesOn) {
+      const v = rh * Math.min(6, 1.9 + .014 * G.tileCount + .45 * loopN()) * dt;
+      for (const t of G.tiles) t.y += v; for (const t of G.trail) t.y += v; for (const q of G.parts) q.y += v;
+    }
+    let top = G.tiles[G.tiles.length - 1];
+    while (top.y > -rh * 1.5) { G.tileSpawned++; const n = { lane: nextLane(top.lane), y: top.y - rh, hit: false, viral: G.tileSpawned % 15 === 0 }; G.tiles.push(n); top = n; }
+    const next = G.tiles.find(t => !t.hit);
+    if (next && next.y > H) { G.missed = { lane: next.lane, y: H - rh }; G.shake = .5; die(); return; }
+    G.tiles = G.tiles.filter(t => t.y < H + rh);
+    // the ball rides the last tile it landed on, and hops to each new one
+    const tt = G.ballTile;
+    if (tt) {
+      const tx = laneX(tt.lane), ty = tt.y + rh * .42;
+      if (G.hop) { G.hop.t = Math.min(1, G.hop.t + dt / .14); const k = G.hop.t; b.x = G.hop.x + (tx - G.hop.x) * k; b.y = G.hop.y + (ty - G.hop.y) * k - Math.sin(k * Math.PI) * 60 * U; if (k >= 1) { G.hop = null; b.sq = .35; } }
+      else { b.x = tx; b.y = ty; }
+      b.vx = 0; b.vy = G.hop ? -300 * U : 0;
+    }
+    b.sq *= Math.pow(.0008, dt);
   }
   const RANKS = [[0, 'Lurker'], [300, 'Casual poster'], [1000, 'Rising creator'], [3000, 'Trendsetter'], [8000, 'Influencer'], [20000, 'Viral legend'], [50000, 'Kurdan-level']];
   function die() {
@@ -514,30 +620,74 @@
   const HUES = [[47, 64, 92], [92, 52, 72], [52, 82, 70], [96, 66, 52], [42, 70, 86], [86, 54, 92]];
   function drawBG() {
     g.fillStyle = DARK; g.fillRect(0, 0, W, H);
-    // faint feed cards drifting slower than the world
-    const step = 150 * U, off = (G.cam * .3) % step;
     g.fillStyle = 'rgba(255,255,255,.025)';
-    for (let y = -step + off; y < H + step; y += step) { rr(W * .08, y, W * .84, step * .78, 18 * U); g.fill(); }
-    // a dashed line + label every 1K followers of height
-    const per = 1000 * 6 * U;
-    g.save(); g.strokeStyle = 'rgba(224,227,31,.16)'; g.setLineDash([6 * U, 8 * U]); g.lineWidth = 1.5 * U;
-    g.fillStyle = 'rgba(224,227,31,.35)'; g.font = `600 ${11 * U}px Outfit, sans-serif`; g.textAlign = 'right'; g.textBaseline = 'bottom';
-    const first = Math.ceil(G.cam / per);
-    for (let k = first; k < first + 3; k++) {
-      if (k <= 0) continue;
-      const y = H * .42 - (k * per - G.cam) + (G.ball ? 0 : 0);
-      if (y < -20 || y > H) continue;
-      g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.fillText(`${k}K`, W - 10 * U, y - 4 * U);
+    if (G.mode === 'flap') {           // feed cards drifting sideways
+      const step = 170 * U, off = -((G.flapDist * .3) % step);
+      for (let x = off - step; x < W + step; x += step) { rr(x, H * .12, step * .78, H * .76, 18 * U); g.fill(); }
+    } else if (G.mode !== 'tiles') {   // feed cards drifting slower than the world
+      const step = 150 * U, off = (G.cam * .3) % step;
+      for (let y = -step + off; y < H + step; y += step) { rr(W * .08, y, W * .84, step * .78, 18 * U); g.fill(); }
     }
-    g.restore();
+    // in jump mode, a dashed line shows where the next mode starts
+    if (G.mode === 'jump' && G.run && !G.demo) {
+      const nk = (Math.floor(G.score / 1000) + 1) * 1000, y = H * .42 - (nk - G.score) * 6 * U;
+      if (y > -20 && y < H) {
+        g.save(); g.strokeStyle = 'rgba(224,227,31,.3)'; g.setLineDash([6 * U, 8 * U]); g.lineWidth = 1.5 * U; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+        g.fillStyle = 'rgba(224,227,31,.6)'; g.font = `700 ${11 * U}px Outfit, sans-serif`; g.textAlign = 'right'; g.textBaseline = 'bottom';
+        g.fillText(`${fmt(nk)} · ${MODE_INFO[MODES[(nk / 1000) % 3]][0]} MODE`, W - 10 * U, y - 4 * U); g.restore();
+      }
+    }
     for (const l of LM) {
-      const base = H + (G.cam - l.f * 6 * U) * .5;   // one landmark on screen at a time
-      if (base < -10 || base - 360 * U > H) continue;
-      drawLM(g, l, 40 * U, base, U * .8, .075);   // small and faint: a quiet watermark behind the game
+      let ox = 40 * U, base;
+      if (G.mode === 'flap') { const p = (G.sScore - l.f + 125) / 250; if (p < 0 || p > 1) continue; ox = W - p * (W + 330 * U); base = H - 40 * U; }
+      else { base = H + (G.sScore - l.f) * 3 * U; if (base < -10 || base - 360 * U > H) continue; }   // one landmark on screen at a time
+      drawLM(g, l, ox, base, U * .8, .075);   // small and faint: a quiet watermark behind the game
       g.save(); g.fillStyle = LIME; g.textAlign = 'left'; g.textBaseline = 'top';
-      g.globalAlpha = .4; g.font = `800 ${12 * U}px Outfit, sans-serif`; g.fillText(l.sub.toUpperCase(), 14 * U, base + 8 * U);
-      g.globalAlpha = .26; g.font = `400 ${10 * U}px Outfit, sans-serif`; g.fillText(l.name, 14 * U, base + 25 * U); g.restore();
+      g.globalAlpha = .4; g.font = `800 ${12 * U}px Outfit, sans-serif`; g.fillText(l.sub.toUpperCase(), ox - 26 * U, base + 8 * U);
+      g.globalAlpha = .26; g.font = `400 ${10 * U}px Outfit, sans-serif`; g.fillText(l.name, ox - 26 * U, base + 25 * U); g.restore();
     }
+  }
+  function drawPipes() {             // flappy: stacks of feed posts with lime edges
+    for (const p of G.pipes) {
+      const top = p.gy - p.gap / 2, bot = p.gy + p.gap / 2, c = HUES[p.hue];
+      for (const up of [true, false]) {
+        const y0 = up ? -20 * U : bot, y1 = up ? top : H + 20 * U;
+        const grd = g.createLinearGradient(p.x, 0, p.x + p.w, 0); grd.addColorStop(0, `rgb(${c})`); grd.addColorStop(1, `rgb(${c.map(v => v * .65 | 0)})`);
+        g.fillStyle = grd; rr(p.x, y0, p.w, y1 - y0, 12 * U); g.fill();
+        g.fillStyle = 'rgba(255,255,255,.22)';
+        if (up) for (let y = top - 44 * U; y > y0 + 10 * U; y -= 54 * U) { g.beginPath(); g.arc(p.x + 14 * U, y, 5 * U, 0, 7); g.fill(); rr(p.x + 24 * U, y - 3 * U, p.w - 34 * U, 6 * U, 3 * U); g.fill(); }
+        else for (let y = bot + 30 * U; y < y1 - 10 * U; y += 54 * U) { g.beginPath(); g.arc(p.x + 14 * U, y, 5 * U, 0, 7); g.fill(); rr(p.x + 24 * U, y - 3 * U, p.w - 34 * U, 6 * U, 3 * U); g.fill(); }
+        g.save(); g.shadowColor = 'rgba(224,227,31,.5)'; g.shadowBlur = 12 * U; g.fillStyle = LIME; rr(p.x - 5 * U, up ? top - 12 * U : bot, p.w + 10 * U, 12 * U, 6 * U); g.fill(); g.restore();
+      }
+    }
+  }
+  function drawTiles() {             // piano: lime posts streaming down four lanes
+    const rh = rowH(), lw = laneW();
+    g.strokeStyle = 'rgba(255,255,255,.06)'; g.lineWidth = 1 * U;
+    for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(i * lw, 0); g.lineTo(i * lw, H); g.stroke(); }
+    for (const t of G.tiles) {
+      const x = t.lane * lw + 4 * U, y = t.y + 4 * U, w = lw - 8 * U, h = rh - 8 * U;
+      if (y > H || y + h < 0) continue;
+      if (t.hit) { g.fillStyle = 'rgba(224,227,31,.08)'; rr(x, y, w, h, 14 * U); g.fill(); g.strokeStyle = 'rgba(224,227,31,.3)'; g.lineWidth = 1.5 * U; rr(x, y, w, h, 14 * U); g.stroke(); continue; }
+      g.save(); if (t.viral) { g.shadowColor = 'rgba(224,227,31,.9)'; g.shadowBlur = 26 * U; }
+      g.fillStyle = LIME; rr(x, y, w, h, 14 * U); g.fill(); g.restore();
+      g.fillStyle = 'rgba(34,34,34,.85)'; g.beginPath(); g.arc(x + 14 * U, y + 14 * U, 6 * U, 0, 7); g.fill(); rr(x + 24 * U, y + 11 * U, w * .42, 5 * U, 2.5 * U); g.fill();
+      g.fillStyle = 'rgba(34,34,34,.14)'; rr(x + 8 * U, y + 28 * U, w - 16 * U, h - 56 * U, 8 * U); g.fill();
+      heart(x + 17 * U, y + h - 13 * U, 15 * U, DARK);
+      g.fillStyle = 'rgba(34,34,34,.85)'; rr(x + 30 * U, y + h - 16 * U, w * .35, 5 * U, 2.5 * U); g.fill();
+      if (t.viral || t.start) { g.fillStyle = DARK; g.font = `800 ${(t.viral ? 15 : 14) * U}px Outfit, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t.viral ? 'VIRAL' : 'TAP', x + w / 2, y + h * .72); }
+    }
+    for (const bad of [G.wrong, G.missed]) if (bad) { g.fillStyle = 'rgba(255,90,78,.85)'; rr(bad.lane * lw + 4 * U, bad.y + 4 * U, lw - 8 * U, rh - 8 * U, 14 * U); g.fill(); }
+  }
+  function drawIntro() {             // the "new mode" screen
+    const k = 1.8 - G.intro, a = Math.max(0, Math.min(1, k / .2, G.intro / .3)), [name, hint] = MODE_INFO[G.mode];
+    g.save(); g.globalAlpha = a; g.fillStyle = 'rgba(20,20,20,.62)'; g.fillRect(0, 0, W, H);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = LIME; g.font = `700 ${13 * U}px Outfit, sans-serif`; g.fillText(`${fmt(Math.floor(G.score / 1000) * 1000)} FOLLOWERS · NEW MODE`, W / 2, H * .37);
+    const sc = k < .3 ? .6 + .4 * Math.sin(k / .3 * Math.PI / 2) * 1.08 : 1;
+    g.save(); g.translate(W / 2, H * .45); g.scale(sc, sc); g.fillStyle = LIME; g.shadowColor = 'rgba(224,227,31,.5)'; g.shadowBlur = 30 * U; g.font = `800 ${66 * U}px Outfit, sans-serif`; g.fillText(name, 0, 0); g.restore();
+    g.fillStyle = CREAM; g.font = `400 ${17 * U}px Outfit, sans-serif`; g.fillText(hint, W / 2, H * .53);
+    g.restore();
   }
   function drawPlat(p) {
     const w = PW(), h = PH(), x = p.x, y = p.y;
@@ -600,7 +750,7 @@
       g.fillStyle = LIME; rr(-tw / 2 - 20 * U, -24 * U, tw + 40 * U, 48 * U, 24 * U); g.fill();
       g.fillStyle = DARK; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(G.banner.text, 0, 1); g.restore();
     }
-    if (G.place) {
+    if (G.place && G.intro <= 0) {
       const k = G.place.t, a = k < .3 ? k / .3 : k > 2.4 ? Math.max(0, 1 - (k - 2.4) / .5) : 1;
       g.save(); g.globalAlpha = a; g.font = `600 ${14 * U}px Outfit, sans-serif`;
       const tw = g.measureText(G.place.name).width, w = tw + 50 * U, h = 32 * U, X = W / 2 - w / 2, Y = H * .2 + 36 * U;
@@ -610,27 +760,49 @@
       g.fillStyle = CREAM; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(G.place.name, X + 33 * U, Y + h / 2 + .5); g.restore();
     }
   }
-  function drawPads() { // faint arrows in the bottom corners show where to hold; the pressed side lights up
-    const y = H - SAB - 64 * U, side = input.px === null ? 0 : input.px < W / 2 ? -1 : 1;
-    for (const d of [-1, 1]) {
-      const cx = d < 0 ? 44 * U : W - 44 * U;
-      g.save(); g.globalAlpha = side === d ? .9 : .22; g.strokeStyle = side === d ? LIME : CREAM; g.lineWidth = 4 * U; g.lineCap = 'round'; g.lineJoin = 'round';
-      g.beginPath(); g.moveTo(cx + 7 * U * d * -1 + 0, y - 12 * U); g.lineTo(cx + 7 * U * d, y); g.lineTo(cx - 7 * U * d, y + 12 * U); g.stroke(); g.restore();
+  function drawPads() {
+    const side = input.px !== null ? (input.px < W / 2 ? -1 : 1) : keys.L && !keys.R ? -1 : keys.R && !keys.L ? 1 : 0;
+    const fresh = G.modeT < 4, y = H - SAB - 58 * U;
+    if (side) { g.save(); g.fillStyle = 'rgba(224,227,31,.05)'; g.fillRect(side < 0 ? 0 : W / 2, 0, W / 2, H); g.restore(); }   // the half you're holding glows
+    if (touchy) {
+      const r = 34 * U;
+      for (const d of [-1, 1]) {
+        const cx = d < 0 ? 54 * U : W - 54 * U, on = side === d;
+        g.save(); g.globalAlpha = on ? 1 : .75;
+        g.fillStyle = on ? LIME : 'rgba(24,24,24,.72)'; g.beginPath(); g.arc(cx, y, r, 0, 7); g.fill();
+        g.strokeStyle = LIME; g.lineWidth = 2.5 * U; g.beginPath(); g.arc(cx, y, r, 0, 7); g.stroke();
+        g.strokeStyle = on ? DARK : LIME; g.lineWidth = 5 * U; g.lineCap = 'round'; g.lineJoin = 'round';
+        g.beginPath(); g.moveTo(cx - 4 * U * d, y - 12 * U); g.lineTo(cx + 8 * U * d, y); g.lineTo(cx - 4 * U * d, y + 12 * U); g.stroke();
+        if (fresh) { g.fillStyle = LIME; g.font = `800 ${12 * U}px Outfit, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillText('HOLD', cx, y - r - 6 * U); }
+        g.restore();
+      }
+    } else if (fresh || side) {
+      const kw = 40 * U;
+      for (const d of [-1, 1]) {
+        const cx = W / 2 + d * 26 * U, on = side === d;
+        g.save(); g.fillStyle = on ? LIME : 'rgba(24,24,24,.72)'; rr(cx - kw / 2, y - kw / 2, kw, kw, 9 * U); g.fill();
+        g.strokeStyle = LIME; g.lineWidth = 2 * U; rr(cx - kw / 2, y - kw / 2, kw, kw, 9 * U); g.stroke();
+        g.fillStyle = on ? DARK : LIME; g.font = `800 ${20 * U}px Outfit, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(d < 0 ? '←' : '→', cx, y + 1);
+        g.restore();
+      }
+      if (fresh) { g.save(); g.fillStyle = 'rgba(242,238,230,.7)'; g.font = `600 ${12 * U}px Outfit, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillText('HOLD TO STEER · OR A / D', W / 2, y - 30 * U); g.restore(); }
     }
   }
   function render() {
     const sh = G.shake > 0 ? Math.sin(G.t * 80) * 8 * U * G.shake : 0;
     g.save(); g.translate(sh, 0);
     drawBG();
-    G.plats.forEach(drawPlat);
+    if (G.mode === 'flap') drawPipes();
+    else if (G.mode === 'tiles') drawTiles();
+    else { G.plats.forEach(drawPlat); G.bots.forEach(drawBot); }
     G.items.forEach(it => { it.wob += .05; heart(it.x, it.y + Math.sin(it.wob) * 4 * U, 24 * U, RED); });
-    G.bots.forEach(drawBot);
     G.parts.forEach(q => { g.globalAlpha = Math.max(0, 1 - q.life / q.max); g.fillStyle = q.col; g.beginPath(); g.arc(q.x, q.y, q.r, 0, 7); g.fill(); });
     g.globalAlpha = 1;
     if (!G.dead) drawBall();
     G.pops.forEach(q => { g.globalAlpha = Math.max(0, 1 - q.t); g.fillStyle = q.col; g.font = `800 ${q.size * U}px Outfit, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(q.text, q.x, q.y - q.t * 40 * U); });
     g.globalAlpha = 1; g.restore();
-    if (G.run && !G.demo) { drawHUD(); if (touchy) drawPads(); }
+    if (G.flash > 0) { g.save(); g.globalAlpha = G.flash * .35; g.fillStyle = LIME; g.fillRect(0, 0, W, H); g.restore(); }
+    if (G.run && !G.demo) { drawHUD(); if (G.mode === 'jump' && G.intro <= 0) drawPads(); if (G.intro > 0) drawIntro(); }
   }
 
   // ---------- menu demo: the ball bounces on its own behind the start screen ----------
@@ -666,7 +838,7 @@
 
   // ---------- screens ----------
   function start() {
-    audio(); clearAll(); G.demo = false; $('mute').classList.add('playing'); mStart(); $('save').classList.add('hide'); $('unlock').classList.add('hide');
+    audio(); clearAll(); G.demo = false; try { document.activeElement && document.activeElement.blur(); } catch (e) {} $('mute').classList.add('playing'); mStart(); $('save').classList.add('hide'); $('unlock').classList.add('hide');
     $('start').classList.add('hide'); $('over').classList.add('hide'); reset(); play('bounce');
   }
   $('playBtn').addEventListener('click', e => { e.stopPropagation(); start(); });
@@ -812,8 +984,8 @@
   }
   $('unlockPlay').addEventListener('click', e => { e.stopPropagation(); start(); });
   updateUnlockTxt(); buildSkins();
-  $('hint').textContent = touchy ? 'Hold the left or right side of the screen to steer' : 'Steer with ← → or A / D · Space to play';
-  if (location.search.includes('debug')) window.__game = { LM, drawLM, prog, onShared, SKINS, M, G, input, keys, PW, BALL_R, start, demoAI, card: () => cardData };
+  $('hint').textContent = touchy ? 'Jump: hold a side · Flappy: tap · Piano: tap the lime posts' : 'Jump: ← → · Flappy: Space · Piano: D F J K · Space to play';
+  if (location.search.includes('debug')) window.__game = { flap, tapLane, enterMode, paintBall, LM, drawLM, prog, onShared, SKINS, M, G, input, keys, PW, BALL_R, start, demoAI, card: () => cardData };
 })();
 </script>
 </body>

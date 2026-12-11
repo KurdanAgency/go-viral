@@ -388,7 +388,7 @@
     while (G.nextMile < MILES.length && MILES[G.nextMile][0] <= G.score) G.nextMile++;   // the mode screen replaces that milestone
     G.banner = null; b.sq = 0;
     if (m === 'jump') {
-      G.cam = 0; G.bonus = G.score; b.x = W / 2; b.y = H * .75; b.vx = 0; b.vy = -900 * U;
+      G.cam = 0; G.bonus = G.score; G.lastX = W / 2; b.x = W / 2; b.y = H * .75; b.vx = 0; b.vy = -900 * U;
       G.plats.push({ x: W / 2 - PW() / 2, y: H * .85, type: 'post', vx: 0, broken: 0, hue: 0 });
       G.top = H * .85; while (G.top > -H) spawnRow();
     } else if (m === 'flap') {
@@ -416,19 +416,35 @@
     if (G.tileCount % 6 === 0) { G.likes++; pop('♥ +1', cx, cy + 10 * U, RED, 16); }
     G.hop = { x: G.ball.x, y: G.ball.y, t: 0 }; G.ballTile = t;
   }
-  function newPlat(x, y, type, d) { return { x, y, type, vx: type === 'move' ? (rnd() < .5 ? -1 : 1) * (50 + 70 * d) * U : 0, broken: 0, hue: Math.floor(rnd() * 6) }; }
+  function newPlat(x, y, type, d) { return { x, y, type, vx: type === 'move' ? (rnd() < .5 ? -1 : 1) * (40 + 50 * d) * U : 0, broken: 0, hue: Math.floor(rnd() * 6) }; }
+  // every new post is reachable from the last real one: at most 150U up (the bounce reaches ~200U)
+  // and at most 160U sideways, counting the wrap-around at the screen edges
+  const wrapDist = (a, b) => { const d = Math.abs(a - b) % W; return Math.min(d, W - d); };
+  const wrapX = c => ((c % W) + W) % W;
+  const nearX = from => wrapX(from + (rnd() * 2 - 1) * 160 * U);
+  const leftOf = cx => Math.max(0, Math.min(W - PW(), cx - PW() / 2));
   function spawnRow() {
     const d = difficulty();
-    G.top -= (55 + 55 * d + rnd() * (35 + 25 * d)) * U; // max 170U, the bounce reaches ~200U
-    const x = rnd() * (W - PW());
+    G.top -= (50 + 45 * d + rnd() * (30 + 25 * d)) * U;
+    const from = G.lastX == null ? W / 2 : G.lastX;
+    const cx = nearX(from), x = leftOf(cx);
     let type = 'post';
     const r = rnd(), pv = .07 + .04 * (1 - d), pf = pv + .04 + .16 * d, pm = pf + .22 * d;
     if (r < pv) type = 'viral'; else if (r < pf) type = 'fake'; else if (r < pm) type = 'move';
     G.plats.push(newPlat(x, G.top, type, d));
-    // a fake post always has a real one beside it
-    if (type === 'fake') { const x2 = (x + PW() + 20 * U + rnd() * (W - 3 * PW())) % (W - PW()); G.plats.push(newPlat(x2, G.top - 20 * U, 'post', d)); }
-    if (rnd() < .3) G.items.push({ x: Math.max(20 * U, Math.min(W - 20 * U, x + PW() / 2 + (rnd() - .5) * 80 * U)), y: G.top - 50 * U - rnd() * 30 * U, got: false, wob: rnd() * 6 });
-    if (G.score > 250 && rnd() < .04 + .09 * d) G.bots.push({ x: rnd() * (W - 40 * U) + 20 * U, y: G.top - 75 * U, vx: (rnd() < .5 ? -1 : 1) * (40 + 60 * d) * U, dead: 0, ph: rnd() * 6 });
+    let real = x + PW() / 2;
+    if (type === 'fake') {   // a fake post always has a real one beside it, at the same height or lower
+      let c2 = nearX(from), tries = 0;
+      while (wrapDist(c2, cx) < PW() + 12 * U && tries++ < 12) c2 = nearX(from);
+      if (wrapDist(c2, cx) < PW() + 12 * U) c2 = wrapX(cx + (cx < W / 2 ? 1 : -1) * (PW() + 24 * U));
+      const x2 = leftOf(c2); G.plats.push(newPlat(x2, G.top + 8 * U, 'post', d)); real = x2 + PW() / 2;
+    }
+    G.lastX = real;
+    if (rnd() < .3) G.items.push({ x: Math.max(20 * U, Math.min(W - 20 * U, real + (rnd() - .5) * 80 * U)), y: G.top - 50 * U - rnd() * 30 * U, got: false, wob: rnd() * 6 });
+    if (G.score > 250 && rnd() < .04 + .09 * d) {   // spam bots stay out of the path between posts
+      const bx = 20 * U + rnd() * (W - 40 * U);
+      if (wrapDist(bx, real) > 130 * U && wrapDist(bx, from) > 130 * U) G.bots.push({ x: bx, y: G.top - 75 * U, vx: 0, dead: 0, ph: rnd() * 6 });
+    }
   }
 
   // ---------- input: touch, pen, mouse and keyboard ----------
@@ -763,7 +779,6 @@
   function drawPads() {
     const side = input.px !== null ? (input.px < W / 2 ? -1 : 1) : keys.L && !keys.R ? -1 : keys.R && !keys.L ? 1 : 0;
     const fresh = G.modeT < 4, y = H - SAB - 58 * U;
-    if (side) { g.save(); g.fillStyle = 'rgba(224,227,31,.05)'; g.fillRect(side < 0 ? 0 : W / 2, 0, W / 2, H); g.restore(); }   // the half you're holding glows
     if (touchy) {
       const r = 34 * U;
       for (const d of [-1, 1]) {
@@ -776,7 +791,7 @@
         if (fresh) { g.fillStyle = LIME; g.font = `800 ${12 * U}px Outfit, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillText('HOLD', cx, y - r - 6 * U); }
         g.restore();
       }
-    } else if (fresh || side) {
+    } else if (fresh) {
       const kw = 40 * U;
       for (const d of [-1, 1]) {
         const cx = W / 2 + d * 26 * U, on = side === d;
@@ -985,7 +1000,7 @@
   $('unlockPlay').addEventListener('click', e => { e.stopPropagation(); start(); });
   updateUnlockTxt(); buildSkins();
   $('hint').textContent = touchy ? 'Jump: hold a side · Flappy: tap · Piano: tap the lime posts' : 'Jump: ← → · Flappy: Space · Piano: D F J K · Space to play';
-  if (location.search.includes('debug')) window.__game = { flap, tapLane, enterMode, paintBall, LM, drawLM, prog, onShared, SKINS, M, G, input, keys, PW, BALL_R, start, demoAI, card: () => cardData };
+  if (location.search.includes('debug')) window.__game = { spawnRow, flap, tapLane, enterMode, paintBall, LM, drawLM, prog, onShared, SKINS, M, G, input, keys, PW, BALL_R, start, demoAI, card: () => cardData };
 })();
 </script>
 </body>
